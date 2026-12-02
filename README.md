@@ -218,6 +218,86 @@ curl http://127.0.0.1:8765/api/locks/<lock_id>/canvas
 curl http://127.0.0.1:8765/api/admissions/<admission_id>/verify
 ```
 
+## 展签斜贴与异作者转向混淆：`labelcase`
+
+本仓库在原方格字模台之上增加了一个自包含的展签验收子系统
+（[`subtitle_studio/labels/`](subtitle_studio/labels/)）。本轮选择的方法是：
+
+> **每件标签的批准型不对称 L 方向章恢复纸面直角朝向；随后仍按整组本体格点
+> 与印务真锁版精确比对，并独立核验作者署名、本场许可、纸牌号和来源地。**
+
+方向章不是作者身份凭据。章可读时，先用章的四种旋转视图确定 `q ∈ {0,90,180,270}`，
+再把扫描本体按同一转向与所有实发标签核对；章被旧检查屏遮住时，退化为枚举该标签
+全部许用转向的整组格点核对。若一个扫描在无章路线下同时落入两位异作者的准入版
+旋转族，系统返回 `ROTATIONAL_ATTRIBUTION_COLLISION` / `ambiguous`，不会随便叫出
+一位；该“身份不可解”结果与 `AUTHOR_NOT_ACCEPTED_FOR_VENUE` 这类授权拒收严格分开。
+
+端到端场次会实际生成并核验：
+
+1. 甲、乙两张正常标签在 `0/90/180/270` 下均唯一归属，旋转族互不相交；
+2. 甲件顺时针转 90°、方向章无遮挡：章定朝向 + 全格点命中甲版，真实写入收样柜；
+3. 旧屏遮住边角、甲件转 270°：无章枚举仍唯一命中甲，凭全格点入柜；
+4. 印务台另锁甲 v2 并切为现行版，但扫描仍来自已发的甲 v1 原标签：
+   凭据继续指向 `LABEL-JIA-0001 / PLATE-JIA-V1 / plate-jia-v1`，不生成“刚签新牌”；
+5. 本轮改成场馆不收甲作者：同一原标签的本体识别仍唯一为甲，但收样返回
+   `AUTHOR_NOT_ACCEPTED_FOR_VENUE`，柜中无槽位；
+6. 独立直角场中，丙版与丁版本体互为精确 90° 旋转：无章扫描得到 `{bing,ding}`
+   歧义并拒入；加可读方向章后丙件按 q=1 唯一入柜，丁件也真实入柜；
+7. 对无章碰撞执行补救：印务导入并重锁旋转族不相交的丙重发版，新标签在转 180°、
+   无角章条件下仍可唯一识别入柜。
+
+运行：
+
+```bash
+cd /workspace
+
+# 一条命令：生成现场、第三方验件、运行全部 20 个单元测试
+./label_acceptance.sh
+
+# 或分步执行
+python3 examples/run_exhibition_case.py
+
+# 等价 CLI
+python3 -m subtitle_studio label-demo --out build/exhibition-label-case
+
+# 第三方从落盘产物重算凭据哈希、SVG 墨点、FontStudio 锁版、哈希链和柜位
+python3 -m subtitle_studio label-verify build/exhibition-label-case
+
+# 新子系统测试（全套共 20 个测试）
+python3 -m unittest tests.test_label_case -v
+
+# 原字模导入/锁定/查看仍可直接使用案例中的持久字模店
+python3 -m subtitle_studio \
+  --store build/exhibition-label-case/font-studio-store \
+  canvas plate-jia-v1
+```
+
+关键产物：
+
+- `build/exhibition-label-case/printing/approvals/*.json`：带离线 HMAC 封印的署名认可单；
+- `build/exhibition-label-case/font-studio-store/`：原字模包、准入记录和不可变锁版；
+- `build/exhibition-label-case/printing/plates/*.json`：真锁版格点、哈希和审核来历；
+- `build/exhibition-label-case/printing/labels/LABEL-*.svg`：带 `data-layer/data-x/data-y`
+  的标签图，包含作者本体墨点与红色方向章；
+- `build/exhibition-label-case/printing/labels/LABEL-*.credential.json`：精确墨点、
+  许用转向、章凭据、锁版/认可单/台账链和 `credential_hash`；
+- `build/exhibition-label-case/receiving/rounds/<round>/cabinet/SLOT-xxx/`：
+  真正复制入柜的凭据、SVG 和 `intake-receipt.json`；
+- `build/exhibition-label-case/receiving/rounds/<round>/rejections/`：歧义或授权拒收证据；
+- `build/exhibition-label-case/case-report.json` 与 `checks.json`：44 项现场断言结果；
+- `build/exhibition-label-case/trust-anchor.json`：离线验真锚点（演示用 HMAC 密钥）。
+
+Python API 的最小入口：
+
+```python
+from subtitle_studio.labels import LabelWorkshop, ReceivingDesk, run_demo, verify_case
+
+report = run_demo("/tmp/my-label-case")          # 跑完整现场并落盘
+case = verify_case("/tmp/my-label-case")         # 第三方重验
+workshop = LabelWorkshop("/tmp/my-label-case")
+desk = ReceivingDesk("/tmp/my-label-case", workshop)
+```
+
 ## 测试
 
 ```bash

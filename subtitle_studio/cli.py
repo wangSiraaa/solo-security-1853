@@ -174,6 +174,40 @@ def cmd_selftest(args: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
+def cmd_label_demo(args: argparse.Namespace) -> int:
+    from .labels.demo import run_demo
+
+    report = run_demo(
+        args.out,
+        reset=not args.no_reset,
+        verbose=not args.quiet and args.format != "json",
+    )
+    if args.format == "json":
+        _print_json(report)
+    else:
+        print(f"label case {'PASS' if report['ok'] else 'FAIL'}: {report['check_count']} checks")
+        print(f"case root: {report['root']}")
+    return 0 if report["ok"] else 1
+
+
+def cmd_label_verify(args: argparse.Namespace) -> int:
+    from .labels.inspector import verify_case
+
+    report = verify_case(args.case_root)
+    if args.format == "json":
+        _print_json(report)
+    else:
+        print(f"third-party verification {'PASS' if report['ok'] else 'FAIL'}: {report['root']}")
+        for label_report in report["labels"]["labels"]:
+            print(f"  {label_report['label_id']}: {'ok' if label_report['ok'] else 'failed'}")
+            for check in label_report["checks"]:
+                if not check["ok"]:
+                    print(f"    FAIL {check['name']}: {check.get('detail')}")
+        for round_report in report["rounds"]:
+            print(f"  round {round_report['round_id']}: cabinet={round_report['cabinet_ok']} slots={round_report['cabinet_slots']}")
+    return 0 if report["ok"] else 3
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m subtitle_studio",
@@ -250,6 +284,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_test.add_argument("--quiet", action="store_true")
     p_test.add_argument("--format", choices=["text", "json"], default="text")
     p_test.set_defaults(func=cmd_selftest)
+
+    p_label_demo = add_parser(
+        "label-demo",
+        help="run the exhibition label direction-stamp/rotation end-to-end case",
+    )
+    p_label_demo.add_argument("--out", default="build/exhibition-label-case", help="case output root")
+    p_label_demo.add_argument("--no-reset", action="store_true", help="reuse an existing output root")
+    p_label_demo.add_argument("--quiet", action="store_true")
+    p_label_demo.add_argument("--format", choices=["text", "json"], default="text")
+    p_label_demo.set_defaults(func=cmd_label_demo)
+
+    p_label_verify = add_parser(
+        "label-verify",
+        help="independently verify a generated exhibition-label case root",
+    )
+    p_label_verify.add_argument("case_root", help="directory produced by label-demo")
+    p_label_verify.add_argument("--format", choices=["text", "json"], default="text")
+    p_label_verify.set_defaults(func=cmd_label_verify)
 
     return parser
 
